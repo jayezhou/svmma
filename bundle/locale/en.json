@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Short-video studio (H3)",
+    "description": "Five agent presets that turn a topic into a vertical short video on a locally deployed open MiniMax H3: writer, shot director, continuity QA, editor, and a producer that owns budget and human gates. Renders go through the deterministic h3ctl CLI, never through the model.",
+    "detail": "docs/DETAIL.md"
+  }
+}

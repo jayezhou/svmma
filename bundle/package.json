@@ -1,0 +1,36 @@
+{
+  "name": "@local/svmma",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Short-video studio: five agent presets over a local MiniMax H3 deployment, plus a contract-faithful mock",
+  "exports": {
+    ".": "./index.js",
+    "./bin/h3ctl.mjs": "./bin/h3ctl.mjs",
+    "./mock": "./mock/server.mjs",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "bin",
+    "lib",
+    "mock",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node test/lint-bundle.mjs && node test/plugin-harness.mjs && node test/smoke-local.mjs",
+    "test:smoke": "node test/smoke-local.mjs"
+  },
+  "bin": {
+    "svmma": "./bin/h3ctl.mjs"
+  }
+}

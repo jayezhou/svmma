@@ -1,0 +1,21 @@
+node_modules/
+.env
+*.log
+.DS_Store
+
+# 本地下载的 ffmpeg（约 100MB，不入库）
+tools/
+
+# 本地产物与临时项目（renders / ledger / qa / 成片都不进仓库）
+.local/
+*.mp4
+
+# bundle 内部测试的临时目录
+bundle/.tmp/
+
+# pnpm 的内容寻址存储（插件安装时在仓库根生成，纯本地缓存）
+.pnpm-store/
+.pnpm-debug.log
+
+# h3ctl init --force 的备份
+*.bak-*

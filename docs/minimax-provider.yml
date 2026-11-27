@@ -1,0 +1,51 @@
+# 把 MiniMax M3.1-Flash 加进 DSH 的模型路由
+#
+# 用法：把下面整块追加到 %USERPROFILE%\.dsh\profiles\<profile>\cordis.patch.yml
+#      然后把 MINIMAX_API_KEY 放进 %USERPROFILE%\.dsh\.env（凭据层只读 DSH_HOME/.env），
+#      重启 DSH → /model 里就能选 MiniMax-M3.1-Flash。
+#
+# 为什么只配 Flash：
+#   M3.1-Flash  $0.15 / $0.60 每 M token（入/出）
+#   M3          $0.30 / $1.20 每 M token
+#   Flash 便宜一半，且同样是 1M 上下文、同样支持图像输入。短视频流水线里
+#   写 prompt、读 contact sheet、写 qa 结论都不需要 M3 的那点额外智力。
+#
+# 注意：patch 是按整行覆盖的，llm-pi-ai 这一行必须把原有 provider 一并重述，
+#      否则会把 nsingtech 抹掉（模型列表会突然空掉）。
+
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      # 原有 provider：原样保留，否则覆盖后消失
+      nsingtech:
+        apiKeyEnv: NSINGTECH_API_KEY
+        api: openai-completions
+        baseURL: http://100.129.110.102:4000/v1
+        models:
+          - id: deepseek/deepseek-v4-flash-official
+            name: deepseek/deepseek-v4-flash-official
+            contextWindow: 1000000
+            maxTokens: 8192
+
+      # MiniMax 官方：只挂 Flash，省一半
+      minimax:
+        apiKeyEnv: MINIMAX_API_KEY
+        api: openai-completions
+        baseURL: https://api.minimaxi.com/v1
+        models:
+          - id: MiniMax-M3.1-Flash
+            name: MiniMax-M3.1-Flash
+            contextWindow: 1000000
+            maxTokens: 16384
+
+# 让新会话默认用 Flash：
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: minimax
+    model: MiniMax-M3.1-Flash
+
+# 省 token 的两个已知点（配置层未必可调，先记着）：
+#   1. Flash 的 thinking 关不掉，传 disabled 会返回 400；thinking token 也计入 max_tokens。
+#   2. reasoning_effort 默认 max。若能调到 low/medium，思考 token 会明显下降。

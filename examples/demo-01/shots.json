@@ -1,0 +1,26 @@
+[
+  {
+    "shot_id": "shot-01",
+    "beat": "钩子：清晨推窗",
+    "intent": "Woman opens a wooden window, morning light floods in, dust motes, slow push in.",
+    "duration": 5,
+    "payload": {
+      "prompt": "A woman in a white linen dress slowly pushes open a wooden window, morning light floods in, fine dust floating in the beams, [slow push in]",
+      "aspectRatio": "9:16",
+      "generateAudio": true
+    },
+    "takes": []
+  },
+  {
+    "shot_id": "shot-02",
+    "beat": "产品特写",
+    "intent": "Product close-up on a wooden table with a readable label.",
+    "duration": 5,
+    "payload": {
+      "prompt": "Extreme close-up of an amber glass dropper bottle on a warm wooden table, a minimalist black label reading SERUM on the glass, raking window light, [static]",
+      "aspectRatio": "9:16",
+      "generateAudio": false
+    },
+    "takes": []
+  }
+]

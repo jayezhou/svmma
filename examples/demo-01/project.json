@@ -1,0 +1,18 @@
+{
+  "slug": "demo-01",
+  "platform": "douyin",
+  "ratio": "9:16",
+  "target_sec": 10,
+  "style_bible": {
+    "palette": "warm neutral, low saturation",
+    "lens": "35mm, shallow depth of field",
+    "grain": "fine",
+    "banned": ["in-video text overlay", "logo watermark"]
+  },
+  "tiers": {
+    "explore": { "model": "MiniMax-H3", "resolution": "768P" },
+    "final": { "model": "MiniMax-H3", "resolution": "768P" }
+  },
+  "budget": { "cap_gpu_minutes": 20, "cap_usd": 2, "max_takes_per_shot": 2 },
+  "gates": { "script": "approved", "style_lock": "approved", "final": "pending" }
+}

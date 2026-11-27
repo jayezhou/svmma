@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "短视频工作室（H3）",
+    "description": "五个 agent preset：把选题做成竖屏短视频，跑在本地部署的开源 MiniMax H3 上。编剧、分镜导演、质检、剪辑各自独立，制片人守预算和人工闸门。渲染一律走确定性的 h3ctl CLI，模型不碰网络。",
+    "detail": "docs/DETAIL.md"
+  }
+}

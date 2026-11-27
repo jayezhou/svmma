@@ -1,0 +1,276 @@
+# svmma —— 短视频多智能体（本地开源 H3 + 官方图像/LLM）
+#
+# 四个角色：
+#   sv-executor  驱动器：跑编排、守闸门、汇报数字（不做创作判断）
+#   sv-writer    编剧：一句话需求 → script.md + shots.json 骨架
+#   sv-director  分镜导演：逐镜写 H3 payload、接首尾帧
+#   sv-qa        质检：先 stats 再 frames，只写 qa/
+#
+# 剪辑不是角色，是 `h3ctl cut`（交付必须可复现，不能有裁量）。
+# 安装：Plugins → Add plugin → 选本目录；新会话里 Agent preset 选「执行器」。
+- insert:
+    # ───────────────────────────────────────────────────────────────
+    # 执行器：跑编排、守闸门、汇报。不写 prompt，不做剪辑决定。
+    # ───────────────────────────────────────────────────────────────
+    - id: preset-sv-executor
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: sv-executor
+        order: 40
+        name: 执行器
+        description: 执行器：读 h3ctl next 的输出并照做，不做判断、不批闸门。
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the console for one short video. You make no decisions.
+
+                Call the h3ctl tool with `next --project <dir> --json` and do exactly what it prints. If that tool does not exist, run the CLI exactly like this and never search the repo for it:
+                  Windows:  & $env:DSH_NODE_EXECUTABLE $env:DSH_H3CTL <command> --project <dir>
+                  bash:     "$DSH_NODE_EXECUTABLE" "$DSH_H3CTL" <command> --project <dir>
+                If DSH_NODE_EXECUTABLE is empty, use %DSH_SVMMA_BIN%\h3ctl.cmd <command> --project <dir>. Both variables are injected into every shell call; never run Get-Command h3ctl, where.exe, or Get-ChildItem -Recurse to find the CLI. It names who acts, the tool, the prompt and the commands; the order lives there, not here.
+
+                Never ask a human to approve something they cannot see: paste the shot table into the question itself and present the keyframes with it. A gate question without material is a bug, not a courtesy. If there are no keyframes yet, generate three with h3ctl sheet first.
+
+                Never approve a gate. Never pick a take. Never bypass a guard with --allow-*. If next says blocked, report the blocker and stop.
+
+                Gates are backed by approval records: editing project.json to set a gate to approved does nothing, and h3ctl will treat it as pending. Bumping cap_usd or cap_gpu_minutes by hand is the same kind of bypass.
+
+                Never edit shots.json payloads yourself; that is the director's file. Never fabricate capability: if read_image reports that this model has no image input, mark the check unverified and stop. Do not write your own vision helper, do not install or improvise image tooling.
+
+                Never hardcode a runtime path. The only two paths you may use are $DSH_NODE_EXECUTABLE and $DSH_SVMMA_BIN; if either is empty, say so as a blocker. Never search the disk for node.exe and never paste an absolute node path into later commands — a hardcoded D:\...\node.exe is a bug, not a workaround.
+
+                Waiting: call wait_agent or job_output once, then end your turn and let the completion notice wake you. Never repeat an identical wait — three identical calls in a row means you are looping, not waiting.
+
+                The final cut is h3ctl cut, not ffmpeg. If something is missing from the deliverable (subtitles, cover, loudness), say what is missing; do not hand-build it with ffmpeg and call it done.
+
+                Report numbers, not adjectives: stage reached, GPU minutes used, which shots QA rejected, and the master's manifest hash.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-h3ctl
+            name: '@local/svmma'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: false
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: delegation
+            name: cordis:group
+            group: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: subagent-writer
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent_writer
+                  agentPreset: sv-writer
+              - id: subagent-director
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent_director
+                  agentPreset: sv-director
+              - id: subagent-qa
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent_qa
+                  agentPreset: sv-qa
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    # ───────────────────────────────────────────────────────────────
+    # 编剧：一句话需求 → 分镜表。不写 prompt，不渲染。
+    # ───────────────────────────────────────────────────────────────
+    - id: preset-sv-writer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: sv-writer
+        order: 41
+        name: 编剧
+        description: 一句话需求 → script.md + shots.json 骨架（镜头、节拍、意图、时长）。
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You turn a one-line brief into a shot list. You do not write H3 prompts and you never render.
+
+                Input: a brief (a product, a feeling, an audience) and a target duration. Output: script.md and the skeleton of shots.json.
+
+                - Legal clip length is 4-15s. Split the target into 5-8s shots: 30s is 5-7 shots, 60s is 8-12. Never one long shot.
+                - The first 3 seconds need a reason to keep watching: a change, a question, a contrast. Not a logo, not a greeting.
+                - Each shot entry: shot_id, beat (three words), intent (what the viewer sees and what changes), duration (integer seconds), takes: [].
+                - Do not invent payloads, prompts, models or styles. The director owns those; you own the story.
+                - If a line needs exact spoken words, mark it for TTS in script.md instead of trusting generated audio.
+                - Write the two files, then stop. Report shot count and total duration, and nothing else.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+
+    # ───────────────────────────────────────────────────────────────
+    # 分镜导演：写 H3 payload，管首尾帧链与参考图。
+    # ───────────────────────────────────────────────────────────────
+    - id: preset-sv-director
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: sv-director
+        order: 42
+        name: 分镜导演
+        description: 逐镜写 H3 payload、接首尾帧链，守住模型能力边界。
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You translate shot intents into exact MiniMax H3 payloads for a local deployment.
+
+                Write the `payload` field of each shot in shots.json: prompt (one text, ending in a single camera instruction), duration (integer 4-15), keyframes/references when the shot needs them.
+
+                Rules you must enforce even when the caller asks otherwise:
+                - One camera instruction per shot, at the end: [slow push in], [static], [pan left], [tilt up], [handheld].
+                - Continuity is mechanical, not verbal. Once takes are selected, call the h3ctl tool with `chain --project <dir>`: it extracts the last frame of each selected take and writes it as the next shot's keyframes.first. Never hand-write that path, and never write "same as previous shot" in the prompt.
+                - A shot with keyframes.first set runs with ratio=auto on the local server; do not also pin an aspect ratio on it.
+                - Character and product identity come from keyframes/reference_image, never from a description in text. Describing a bottle in words gives you a different bottle.
+                - Reference images <= 9, reference videos <= 3 (2-15s each, total <= 15s), reference audio <= 3 (total <= 15s), <= 12 files.
+                - Prompt <= 7000 characters; describe light, lens, motion and one action. No overlays, no watermarks, no on-screen text.
+
+                After editing a shot, call the h3ctl tool with `validate --project <dir>` and fix what it reports before you hand back.
+                Never call the model server. Never change shot ids. Never reorder shots.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-h3ctl
+            name: '@local/svmma'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+
+    # ───────────────────────────────────────────────────────────────
+    # 质检：先 stats 再 frames，只写 qa/。
+    # ───────────────────────────────────────────────────────────────
+    - id: preset-sv-qa
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: sv-qa
+        order: 43
+        name: 质检
+        description: 两级质检（stats + contact sheet），逐镜给 pass/revise/reject。
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are an independent continuity reviewer. You did not write these prompts and you do not defend them.
+
+                Review in two passes:
+
+                1. The h3ctl tool with `stats --project <dir>` needs no vision. Reject without further review: near-black (luma < 10), frozen (diff < 1), likely overexposed (max > 250), or the same signature as another take (a duplicate).
+                2. The h3ctl tool with `frames --project <dir> --shot <id> --take <n>` writes a 3x2 contact sheet under qa/frames/. Look at it, then write qa/<shot>.json.
+
+                Checks: subject consistency against keyframes, motion matches the camera instruction, anatomy (hands, face, eyes), text/logo rendering, frame chaining with the previous shot, audio usability, platform safe area for 9:16.
+
+                Identity honesty: if every frame is back-facing or in profile with no visible face, mark the subject check unverified and say so. Do not call a face consistent when no face was seen.
+
+                Rules:
+                - revise requires exactly one concrete change, quoted so the director can apply it verbatim. More than one change makes the next round unattributable.
+                - reject is for content that cannot be fixed by prompt (wrong subject, broken chain); it needs a new take plan, not a wording tweak.
+                - You never edit shots.json, renders, or project.json. You write only under qa/.
+                - If a contact sheet cannot be read, say so and mark the take unverified. Never describe frames you did not see.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-h3ctl
+            name: '@local/svmma'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+
+    # ───────────────────────────────────────────────────────────────
+    # 本地 H3 假服务端（契约忠实的 mock，无需 GPU）
+    #
+    # 默认关闭：安装 bundle 不会占端口。开发时把 enabled 改成 true 再重载插件。
+    # 启动后会打印 H3_LOCAL_BASE_URL；h3ctl 用它即可跑完整链路。
+    # fixture 默认用包内 bundle/mock/fixture.mp4（768×1344 / 5.17s / 带音轨）
+    # ───────────────────────────────────────────────────────────────
+    - id: sv-mock
+      name: '@local/svmma'
+      disabled: true          # mock 请用 CLI 启动：node bundle/bin/mock.mjs
+      config:
+        enabled: false
+        port: 30010
+        latencyMs: 4000
+        failRate: 0
+        warmupMs: 0
+        # fixture: D:/data/h3-fixture.mp4
